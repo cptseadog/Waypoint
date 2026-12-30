@@ -2,10 +2,11 @@
 const http=require('node:http');
 const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
-const {Store}=require('./store.cjs');
-function createServer(store=new Store()) {
+const {createStore,handoff}=require('./portable-store.cjs');
+function createServer(store=createStore()) {
   const assets={'/':['index.html','text/html'],'/app.js':['app.js','text/javascript'],'/style.css':['style.css','text/css']};
-  return http.createServer(async(req,res)=>{
+  let handedOff=false;
+  const server = http.createServer(async(req,res)=>{
     const send=(status,data,type='application/json')=>{
       res.writeHead(status,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
         'Content-Security-Policy':"default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
@@ -29,6 +30,12 @@ function createServer(store=new Store()) {
         if(!req.headers['content-type']?.startsWith('application/json')) return send(415,{error:'Send application/json.'});
         let body=''; for await(const chunk of req) { body+=chunk; if(Buffer.byteLength(body)>2_000_000) return send(413,{error:'File is too large (maximum 2 MB).'}); }
         const input=JSON.parse(body);
+        if(handedOff) return send(409,{error:'This device has handed off. Restart Waypoint when you return to it.'});
+        if(url.pathname==='/api/handoff') {
+          const result=handoff(store,store.directory?join(store.directory,'handoffs'):undefined);
+          handedOff=true;send(200,result);
+          server.close(()=>store.close());return;
+        }
         if(url.pathname==='/api/configure') { if(store.read().tasks.some(t=>t.id===input.config?.id) && input.revision===undefined) return send(409,{error:'Updating an existing task requires its current revision. Reload the task or include expectedRevision in the imported file.'}); return send(200,store.configure(input.config,input.revision)); }
         if(url.pathname==='/api/action') return send(200,store.action(input));
         if(url.pathname==='/api/legacy') return send(200,store.importLegacy(input));
@@ -36,6 +43,15 @@ function createServer(store=new Store()) {
       send(404,{error:'Not found.'});
     } catch(error) { send(error.status || (error instanceof SyntaxError?400:500),{error:error.status || error instanceof SyntaxError?error.message:'Unable to save. Check the server window and disk space.'}); if(!error.status && !(error instanceof SyntaxError)) console.error(error); }
   });
+  // Keep focus alive independently of browser tab scheduling. settle() still
+  // caps a sleep/crash gap before tick() can renew the server lease.
+  let timer;
+  server.on('listening',()=>{
+    timer=setInterval(()=>{if(!handedOff){try{store.tick();}catch(error){console.error(error.message);}}},5000);
+    timer.unref();
+  });
+  server.on('close',()=>clearInterval(timer));
+  return server;
 }
 function serverPort(req){ return req.socket.localPort; }
 if(require.main===module) {

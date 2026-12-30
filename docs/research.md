@@ -12,10 +12,10 @@ Reviewed before implementing Waypoint. These are conceptual references; Waypoint
 
 The original interaction fits the user's work: finish one page, see the next one, and estimate the remaining time. A full task-management suite would introduce much more interface and infrastructure than this workflow needs. The missing pieces are multiple tasks, flexible units, durable metadata/history, and configuration by a chat.
 
-Waypoint therefore uses Node.js built-ins plus SQLite, with no third-party packages. Both the browser and CLI use the same storage layer. Configuration files reference materials; the chat reads and interprets them using its own tools.
+Waypoint therefore uses Node.js built-ins plus SQLite, with no third-party packages. Both the browser and CLI use the same storage layer. The later Google Drive extension publishes atomic JSON state for sequential device handoff, while keeping the transaction model in an in-memory SQLite database. Configuration files reference materials; the chat reads and interprets them using its own tools.
 
 Each task has a project, checklist, start/completion dates, item timing, focus sessions, and an activity log. A fresh revision pass creates a new task, preserving previous passes.
 
 ## Chat setup reference
 
-OpenAI's [AGENTS.md documentation](https://learn.chatgpt.com/docs/agent-configuration/agents-md) describes repository instructions for Codex. Waypoint supplies a short project instruction file that directs configuration requests to the CLI. Chats outside this project need the instruction-file path explicitly; there is no automatic discovery of unrelated chats or their materials.
+OpenAI's [AGENTS.md documentation](https://learn.chatgpt.com/docs/agent-configuration/agents-md) describes repository instructions for Codex. Waypoint supplies a short project instruction file that directs configuration requests to the CLI. Chats outside this project can explicitly read the standalone AGENT.md guide, which provides absolute-path commands and the configuration workflow. There is no automatic discovery of unrelated chats or their materials.

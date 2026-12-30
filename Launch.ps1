@@ -17,11 +17,15 @@ $taskNode = if ($taskNodeCommand) { $taskNodeCommand.Source } else { Join-Path $
 if (-not (Test-Path -LiteralPath $taskNode)) { throw 'Waypoint needs Node.js 24 or newer. Install Node.js, then run this launcher again.' }
 $taskVersion = (& $taskNode --version).TrimStart('v').Split('.')[0]
 if ([int]$taskVersion -lt 24) { throw 'Waypoint needs Node.js 24 or newer.' }
-$taskData = Join-Path $taskRoot 'data'
+$taskPathsText = & $taskNode --preserve-symlinks --preserve-symlinks-main (Join-Path $taskRoot 'paths.cjs')
+if ($LASTEXITCODE -ne 0) { throw 'The configured Waypoint data folder is unavailable.' }
+$taskPaths = $taskPathsText | ConvertFrom-Json
+$taskData = $taskPaths.logsDir
 New-Item -ItemType Directory -Force -Path $taskData | Out-Null
 $taskArguments = '--preserve-symlinks --preserve-symlinks-main "' + (Join-Path $taskRoot 'server.cjs') + '"'
-Start-Process -FilePath $taskNode -ArgumentList $taskArguments -WorkingDirectory $taskRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $taskData 'server.log') -RedirectStandardError (Join-Path $taskData 'server-error.log')
+$taskProcess = Start-Process -PassThru -FilePath $taskNode -ArgumentList $taskArguments -WorkingDirectory $taskRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $taskData 'server.log') -RedirectStandardError (Join-Path $taskData 'server-error.log')
 for ($attempt = 0; $attempt -lt 20; $attempt++) {
+  if ($taskProcess.HasExited) { break }
   Start-Sleep -Milliseconds 250
   try {
     $ready = Invoke-RestMethod -Uri "$taskUrl/api/state" -TimeoutSec 1
@@ -32,4 +36,6 @@ for ($attempt = 0; $attempt -lt 20; $attempt++) {
     }
   } catch {}
 }
-throw "Waypoint could not start. See $taskData\server-error.log."
+$taskErrorFile = Join-Path $taskData 'server-error.log'
+$taskErrorDetails = if (Test-Path -LiteralPath $taskErrorFile) { Get-Content -LiteralPath $taskErrorFile -Raw } else { '' }
+throw "Waypoint could not start.`n$taskErrorDetails`nLog: $taskErrorFile"

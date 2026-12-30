@@ -63,7 +63,7 @@ function settle(state, now) {
   item.elapsedMs += elapsed;
   task.sessions.find(s=>s.id===running.sessionId).activeMs += elapsed;
   running.since = end;
-  if (now >= running.lastSeen+LEASE) stop(state,end,'Timer paused after losing contact with the browser.');
+  if (now >= running.lastSeen+LEASE) stop(state,end,'Timer paused after the computer slept or Waypoint stopped responding.');
 }
 function stats(task) {
   const done = task.items.filter(i=>i.completedAt);
@@ -82,7 +82,8 @@ class Store {
     this.db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS workspace (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)');
     this.db.prepare('INSERT OR IGNORE INTO workspace VALUES(1,?)').run(JSON.stringify({version:1,tasks:[],running:null}));
   }
-  close() { this.db.close(); }
+  close() { if (!this.closed) { this.db.close(); this.closed=true; } }
+  pauseAll(reason = 'Paused') { return this.transaction((state,now)=>{ stop(state,now,reason); return {}; }); }
   transaction(fn) {
     this.db.exec('BEGIN IMMEDIATE');
     try {
@@ -95,6 +96,7 @@ class Store {
       return result;
     } catch(e) { this.db.exec('ROLLBACK'); throw e; }
   }
+  tick() { return this.transaction((state,now)=>{ if(state.running) state.running.lastSeen=now; }); }
   read() { return this.transaction((state,now)=>({...state,serverTime:now,tasks:state.tasks.map(t=>({...t,stats:stats(t)}))})); }
   configure(input, expectedRevision) {
     return this.transaction((state,now)=>{
@@ -111,7 +113,7 @@ class Store {
         return task;
       }
       const ids = new Set(normalized.items.map(i=>i.id));
-      if (existing.items.some(i=>!ids.has(i.id) && (i.elapsedMs>0 || i.completedAt || state.running?.itemId===i.id && state.running.taskId===existing.id))) fail('Keep items with recorded progress. Add a new task for a fresh revision pass.');
+      if (existing.items.some(i=>!ids.has(i.id) && (i.elapsedMs>0 || i.completedAt || existing.sessions.some(s=>s.itemId===i.id) || state.running?.itemId===i.id && state.running.taskId===existing.id))) fail('Keep items with recorded progress. Add a new task for a fresh revision pass.');
       normalized.items = normalized.items.map(i=>({...i,elapsedMs:existing.items.find(old=>old.id===i.id)?.elapsedMs || 0,completedAt:existing.items.find(old=>old.id===i.id)?.completedAt || null}));
       const previous = {title:existing.title,project:existing.project,activity:existing.activity,unit:existing.unit,notes:existing.notes,chatUrl:existing.chatUrl,dueDate:existing.dueDate,materials:existing.materials,items:existing.items.map(({id,label,notes})=>({id,label,notes}))};
       Object.assign(existing,normalized);

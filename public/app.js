@@ -3,17 +3,18 @@ const $=id=>document.getElementById(id);
 const escapeHTML=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const h=escapeHTML;
 const owner=crypto.randomUUID();
-let state={tasks:[],running:null}, selected=location.hash.slice(1), project='', view='work', filter=selected?'all':'open', tab='checklist', editing=null, busy=false;
+let state={tasks:[],running:null}, selected=location.hash.slice(1), project='', view='work', filter=selected?'all':'open', tab='checklist', editing=null, busy=false, handedOff=false;
+let connectionError=false;
 const form=$('task-form');
 const field=name=>form.elements.namedItem(name);
 const date=value=>value?new Date(value).toLocaleString(undefined,{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'}):'—';
 function clock(ms){const seconds=Math.floor(ms/1000);return Math.floor(seconds/3600).toString().padStart(2,'0')+':'+Math.floor(seconds%3600/60).toString().padStart(2,'0')+':'+(seconds%60).toString().padStart(2,'0');}
 function duration(ms){if(ms===null)return 'Finding your pace';if(ms===0)return '0 min';if(ms<60000)return '<1 min';const minutes=Math.ceil(ms/60000);return minutes<60?minutes+' min':Math.floor(minutes/60)+'h '+minutes%60+'m';}
 function notice(text){$('notice').textContent=text;$('notice').hidden=!text;}
-async function api(path,body){const response=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const data=await response.json();if(!response.ok)throw Error(data.error || 'Request failed.');return data;}
+async function api(path,body){const response=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const data=await response.json();if(!response.ok)throw Object.assign(Error(data.error || 'Request failed.'),{status:response.status});return data;}
 async function refresh(full=true){
-  try{state=await api('/api/state');$('connection').textContent='Saved to this computer';if(full)render();else renderTiming();}
-  catch(error){$('connection').textContent='Disconnected';notice('Cannot reach Waypoint. Reopen the launcher to reconnect. The timer pauses after 30 seconds without contact.');}
+  try{state=await api('/api/state');if(connectionError){notice('');connectionError=false;}$('connection').textContent='Saved to data folder';if(full)render();else renderTiming();}
+  catch(error){connectionError=true;$('connection').textContent=error.status?'Storage needs attention':'Disconnected';notice(error.status?error.message:'Cannot reach Waypoint. Reopen the launcher to reconnect. The local server keeps timing until you pause; reopen Waypoint to check it.');}
 }
 async function action(type,itemId,text){
   if(busy)return;busy=true;
@@ -62,7 +63,7 @@ function renderDetail(){
     '<p class="focus-note">'+h(task.completedAt?'Finished '+date(task.completedAt)+'. Your progress and history are saved.':current?.notes || 'Make this step your only task for a moment.')+'</p>'+
     '<div class="focus-actions">'+(task.archivedAt?'<button class="button primary" data-action="restore">Restore task</button>':task.completedAt?'<button class="button primary" data-template="custom">Start another task →</button>':run?'<button class="button primary" data-action="finish" data-item="'+h(current.id)+'">Finished this '+h(task.unit)+' ✓</button><button class="button secondary" data-action="pause">Pause</button>':'<button class="button primary" data-action="start" data-item="'+h(current.id)+'">'+(stats.elapsedMs?'Resume focus':'Start focus')+' →</button><button class="button secondary" data-action="finish" data-item="'+h(current.id)+'">Mark done</button>')+'</div>'+
     '<div class="progress-copy"><span>'+stats.done+' of '+stats.total+' steps complete</span><span>'+Math.round(stats.done/stats.total*100)+'%</span></div><progress class="bar" max="'+stats.total+'" value="'+stats.done+'" aria-label="Task progress"></progress>'+
-    '<dl class="focus-time"><div><dt>Active time</dt><dd id="elapsed">'+clock(stats.elapsedMs)+'</dd></div><div><dt>Estimated remaining</dt><dd id="remaining">'+(task.completedAt?'Complete':duration(stats.remainingMs))+'</dd></div><div><dt>This '+h(task.unit)+'</dt><dd id="current-time">'+clock(current?.elapsedMs||0)+'</dd></div></dl><p class="estimate-note" id="estimate-note"></p></div>'+
+    '<dl class="focus-time"><div><dt>Active time</dt><dd id="elapsed">'+clock(stats.elapsedMs)+'</dd></div><div><dt>Estimated remaining</dt><dd id="remaining">'+(task.completedAt?'Complete':duration(stats.remainingMs))+'</dd></div><div><dt>This '+h(task.unit)+'</dt><dd id="current-time">'+clock(current?.elapsedMs||0)+'</dd></div></dl><p class="estimate-note" id="estimate-note"></p><p class="muted">Timing continues while you use other apps or close this tab. Pause for breaks.</p></div>'+
     '<div class="detail-tabs"><button data-tab="checklist" class="'+(tab==='checklist'?'selected':'')+'">Checklist</button><button data-tab="materials" class="'+(tab==='materials'?'selected':'')+'">Materials & notes</button><button data-tab="history" class="'+(tab==='history'?'selected':'')+'">Activity log</button></div><div class="detail-content" id="detail-content"></div></article>';
   if(tab==='checklist'){
     $('detail-content').innerHTML=task.items.map(i=>'<div class="check-item '+(i.completedAt?'done':'')+'"><button class="check" data-action="'+(i.completedAt?'undo':'finish')+'" data-item="'+h(i.id)+'" aria-label="'+h((i.completedAt?'Reopen ':'Complete ')+i.label)+'" '+(task.archivedAt?'disabled':'')+'>'+(i.completedAt?'✓':'')+'</button><div><span class="item-label">'+h(i.label)+'</span><div class="item-time">'+clock(i.elapsedMs)+(i.completedAt?' · '+h(date(i.completedAt)):'')+'</div></div>'+(!i.completedAt&&!task.archivedAt?'<button class="text-button" data-action="start" data-item="'+h(i.id)+'">'+(run?.itemId===i.id?'In focus':'Focus →')+'</button>':'')+'</div>').join('');
@@ -141,19 +142,20 @@ $('import-file').onchange=async()=>{
   }catch(error){notice(error.message);}finally{$('import-file').value='';}
 };
 window.addEventListener('hashchange',()=>{selected=decodeURIComponent(location.hash.slice(1));filter='all';render();});
-window.addEventListener('pagehide',()=>{
-  if(state.running?.owner===owner)navigator.sendBeacon('/api/action',new Blob([JSON.stringify({type:'pause',taskId:state.running.taskId,owner})],{type:'application/json'}));
-});
+$('handoff').onclick=async()=>{
+  if(busy||handedOff)return;busy=true;
+  try{const result=await api('/api/handoff',{});handedOff=true;notice(result.message);$('connection').textContent='Ready to switch · wait for Drive sync';document.querySelectorAll('button').forEach(button=>button.disabled=true);}
+  catch(error){notice(error.message);}finally{busy=false;}
+};
 $('today').textContent=new Date().toLocaleDateString(undefined,{weekday:'short',month:'long',day:'numeric'});
 let polling=false;
 setInterval(async()=>{
-  if(polling||busy)return;polling=true;
+  if(polling||busy||handedOff)return;polling=true;
   try{
-    if(state.running?.owner===owner)await api('/api/action',{type:'heartbeat',taskId:state.running.taskId,owner});
     const previous=JSON.stringify(state.tasks.map(t=>[t.id,t.revision,t.events.length]))+JSON.stringify(state.running&&[state.running.taskId,state.running.itemId]);
     const fresh=await api('/api/state');
     const changed=previous!==JSON.stringify(fresh.tasks.map(t=>[t.id,t.revision,t.events.length]))+JSON.stringify(fresh.running&&[fresh.running.taskId,fresh.running.itemId]);
-    state=fresh;$('connection').textContent='Saved to this computer';if(changed)render();else renderTiming();
-  }catch{$('connection').textContent='Disconnected · timer will pause';}finally{polling=false;}
+    state=fresh;$('connection').textContent='Saved to data folder';if(changed)render();else renderTiming();
+  }catch{$('connection').textContent='Disconnected · check timer when reconnected';}finally{polling=false;}
 },1000);
 refresh();

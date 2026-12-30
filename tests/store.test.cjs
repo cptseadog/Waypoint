@@ -25,7 +25,7 @@ test('undo reopens completion, preserves time and retains completion history',t=
   assert.ok(read().events.some(e=>e.type==='completed'&&e.at===completed));
   assert.equal(read().items[2].elapsedMs,1000);
 });
-test('browser lease caps sleep or abandoned tabs; repeated start does not double count',t=>{
+test('server lease caps sleep or stopped servers; repeated start does not double count',t=>{
   const {s,advance,act,read}=setup(t);act('start','item-3');advance(5000);act('start','item-3');
   assert.equal(read().sessions.length,1);advance(LEASE+100000);
   assert.equal(read().stats.elapsedMs,LEASE);
@@ -99,4 +99,18 @@ test('removing untouched pending items completes the retained checklist consiste
   s.configure({id:'slides',items:[read().items[0]]},read().revision);
   assert.equal(read().stats.status,'completed');assert.ok(read().completedAt);
   assert.equal(read().stats.done,read().stats.total);
+});
+
+test('server ticks sustain ten minutes without any browser requests',t=>{
+  const {s,advance,act,read}=setup(t);act('start','item-3');
+  for(let i=0;i<120;i++){advance(5000);s.tick();}
+  assert.equal(read().stats.elapsedMs,600000);assert.ok(s.read().running);
+  act('pause');advance(60000);s.tick();
+  assert.equal(read().stats.elapsedMs,600000);assert.equal(s.read().running,null);
+});
+test('a delayed server tick caps sleep time and does not revive the session',t=>{
+  const {s,advance,act,read}=setup(t);act('start','item-3');
+  advance(5000);s.tick();advance(3600000);s.tick();
+  assert.equal(read().stats.elapsedMs,5000+LEASE);assert.equal(s.read().running,null);
+  assert.match(read().events.at(-1).detail,/computer slept/);
 });
