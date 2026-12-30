@@ -1,0 +1,5 @@
+data/
+tasks/
+*.log
+node_modules/
+.test-output/

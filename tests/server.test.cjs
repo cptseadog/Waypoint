@@ -1,0 +1,21 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {Store}=require('../store.cjs'),{createServer}=require('../server.cjs');
+test('HTTP create/read/export, traversal protection, origin and mutation validation',async t=>{
+  const store=new Store(':memory:');const server=createServer(store);
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(async()=>{await new Promise(resolve=>server.close(resolve));store.close();});
+  const base='http://127.0.0.1:'+server.address().port;
+  const post=(path,body,headers={})=>fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)});
+  const response=await post('/api/configure',{config:{id:'talk',title:'Revise slides',project:{name:'Research',kind:'research'},items:['Slide 2','Slide 8']}});
+  assert.equal(response.status,200);
+  assert.equal((await (await fetch(base+'/api/state')).json()).tasks[0].title,'Revise slides');
+  assert.equal((await fetch(base+'/.git/config')).status,404);
+  assert.equal((await fetch(base+'/data/waypoint.sqlite')).status,404);
+  assert.equal((await post('/api/action',{},{Origin:'https://evil.example'})).status,403);
+  assert.equal((await fetch(base+'/api/action',{method:'POST',body:'{}'})).status,415);
+  assert.equal((await post('/api/configure',{config:{id:'talk',title:'Unversioned update'}})).status,409);
+  const exported=await fetch(base+'/api/export');assert.match(exported.headers.get('content-disposition'),/attachment/);
+  assert.equal((await exported.json()).tasks.length,1);
+  const home=await fetch(base+'/');assert.equal(home.status,200);assert.match(await home.text(),/Waypoint/);
+});
