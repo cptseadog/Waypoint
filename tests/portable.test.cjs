@@ -65,7 +65,7 @@ test('HTTP handoff pauses, saves a snapshot, and stops the server',async t=>{
   try{
     const response=await fetch(url+'/api/handoff',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
     assert.equal(response.status,200);const result=await response.json();
-    assert.ok(fs.existsSync(result.saved));assert.match(result.message,/Drive/);
+    assert.ok(fs.existsSync(result.saved));assert.match(result.message,/Saved and paused.*Reopen the launcher/);
     await new Promise(resolve=>setImmediate(resolve));
     assert.equal(server.listening,false);
   }finally{server.close();store.close();}
@@ -163,4 +163,48 @@ test('deleted task and history stay absent after reopening portable storage',t=>
   store.action({type:'delete',taskId:'paper',revision:2,confirmDelete:true});store.close();
   const reopened=new PortableStore(dir);
   try{assert.deepEqual(reopened.read().tasks,[]);assert.equal(reopened.read().running,null);assert.deepEqual(JSON.parse(fs.readFileSync(reopened.file,'utf8')).tasks,[]);}finally{reopened.close();}
+});
+
+test('corrected totals and original sessions survive reopening portable storage',t=>{
+  const dir=temporary(t);let now=100000;
+  const a=new PortableStore(dir,()=>now);
+  try{
+    a.configure(config);a.action({type:'start',taskId:'paper',revision:1,owner:'test'});now+=10000;
+    a.action({type:'correct-time',taskId:'paper',revision:2,itemId:'item-1',elapsedMs:2000});
+  }finally{a.close();}
+  const b=new PortableStore(dir,()=>now);
+  try{const task=b.read().tasks[0];assert.equal(task.stats.elapsedMs,2000);assert.equal(task.sessions[0].activeMs,10000);assert.equal(task.events.at(-1).detail.deltaMs,-8000);assert.equal(b.read().running,null);}finally{b.close();}
+});
+
+test('project organization persists across stores and produces recovery snapshots',t=>{
+  const dir=temporary(t),a=new PortableStore(dir),b=new PortableStore(dir);
+  try{
+    a.configure(config);const backupDir=path.join(dir,'backups','automatic');const before=fs.readdirSync(backupDir).length;
+    a.projectAction({type:'archive',project:config.project,revision:0});
+    assert.ok(b.read().projectStates[0].archivedAt);assert.equal(fs.readdirSync(backupDir).length,before+1);
+    assert.throws(()=>b.projectAction({type:'restore',project:config.project,revision:0}),/changed/);
+    b.projectAction({type:'restore',project:config.project,revision:1});assert.equal(a.read().projectStates[0].archivedAt,null);
+    assert.equal(fs.readdirSync(backupDir).length,before+2);
+  }finally{a.close();b.close();}
+  const reopened=new PortableStore(dir);try{assert.equal(reopened.read().projectStates[0].revision,2);}finally{reopened.close();}
+});
+test('invalid project organization is rejected without overwriting portable history',t=>{
+  const dir=temporary(t),s=new PortableStore(dir);s.configure(config);s.close();
+  const file=path.join(dir,'state.json');const state=JSON.parse(fs.readFileSync(file,'utf8'));
+  for(const projectStates of [null,{},[{name:'Research',kind:'research',revision:0,archivedAt:null}]]){
+    const content=JSON.stringify({...state,projectStates});fs.writeFileSync(file,content);
+    assert.throws(()=>new PortableStore(dir),/project organization/);assert.equal(fs.readFileSync(file,'utf8'),content);
+  }
+});
+
+test('empty projects persist on disk and concurrent duplicate creation is rejected',t=>{
+  const dir=temporary(t),a=new PortableStore(dir),b=new PortableStore(dir),project={name:'Empty project',kind:'personal'};
+  try{
+    a.projectAction({type:'create',project,revision:0});
+    assert.throws(()=>b.projectAction({type:'create',project,revision:0}),/already exists/);
+    assert.deepEqual(b.read().tasks,[]);
+    b.projectAction({type:'archive',project,revision:1});
+  }finally{a.close();b.close();}
+  const reopened=new PortableStore(dir);
+  try{assert.equal(reopened.read().projectStates[0].name,project.name);assert.ok(reopened.read().projectStates[0].archivedAt);assert.deepEqual(reopened.read().tasks,[]);}finally{reopened.close();}
 });

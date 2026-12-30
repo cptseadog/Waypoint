@@ -40,6 +40,7 @@ function createServer(store=createStore()) {
         }
         if(url.pathname==='/api/configure') { if(store.read().tasks.some(t=>t.id===input.config?.id) && input.revision===undefined) return send(409,{error:'Updating an existing task requires its current revision. Reload the task or include expectedRevision in the imported file.'}); return send(200,store.configure(input.config,input.revision)); }
         if(url.pathname==='/api/action') return send(200,store.action(input));
+        if(url.pathname==='/api/project') return send(200,store.projectAction(input));
         if(url.pathname==='/api/legacy') return send(200,store.importLegacy(input));
       }
       send(404,{error:'Not found.'});

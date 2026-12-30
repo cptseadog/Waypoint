@@ -113,7 +113,7 @@ class Store {
         return task;
       }
       const ids = new Set(normalized.items.map(i=>i.id));
-      if (existing.items.some(i=>!ids.has(i.id) && (i.elapsedMs>0 || i.completedAt || existing.sessions.some(s=>s.itemId===i.id) || state.running?.itemId===i.id && state.running.taskId===existing.id))) fail('Keep items with recorded progress. Add a new task for a fresh revision pass.');
+      if (existing.items.some(i=>!ids.has(i.id) && (i.elapsedMs>0 || i.completedAt || existing.sessions.some(s=>s.itemId===i.id) || existing.events.some(e=>e.type==='time-corrected'&&e.detail.itemId===i.id) || state.running?.itemId===i.id && state.running.taskId===existing.id))) fail('Keep items with recorded progress. Add a new task for a fresh revision pass.');
       const previousItems = new Map(existing.items.map(item=>[item.id,item]));
       normalized.items = normalized.items.map(i=>({...i,elapsedMs:previousItems.get(i.id)?.elapsedMs || 0,completedAt:previousItems.get(i.id)?.completedAt || null}));
       const previous = {title:existing.title,project:existing.project,activity:existing.activity,unit:existing.unit,notes:existing.notes,chatUrl:existing.chatUrl,dueDate:existing.dueDate,materials:existing.materials,items:existing.items.map(({id,label,notes})=>({id,label,notes}))};
@@ -122,6 +122,24 @@ class Store {
       existing.revision++;
       event(existing,'configured',now,{previous});
       return existing;
+    });
+  }
+  projectAction(input) {
+    const name=string(input.project?.name,'Project name',120), kind=input.project?.kind;
+    if (!['course','research','personal'].includes(kind)) fail('Project kind must be course, research or personal.');
+    if (!['create','archive','restore'].includes(input.type)) fail('Unknown project action.');
+    return this.transaction((state,now)=>{
+      const entries=state.projectStates || [];
+      let project=entries.find(project=>project.name===name&&project.kind===kind);
+      const exists=!!project||state.tasks.some(task=>task.project.name===name&&task.project.kind===kind);
+      if (input.type==='create'&&exists) fail('A project with this name and type already exists. Choose it from the sidebar.',409);
+      if (input.type!=='create'&&!exists) fail('Project not found.',404);
+      if (!Number.isInteger(input.revision)||input.revision!==(project?.revision || 0)) fail('This project changed. Review its latest state and try again.',409);
+      if (!project) { project={name,kind,revision:0,archivedAt:null}; entries.push(project); }
+      project.archivedAt=input.type==='archive'?iso(now):null;
+      project.revision++;
+      state.projectStates=entries;
+      return project;
     });
   }
   action(input) {
@@ -143,7 +161,18 @@ class Store {
         state.tasks = state.tasks.filter(candidate=>candidate.id!==task.id);
         return {deleted:task.id};
       }
-      if (input.type === 'archive') { if(state.running?.taskId===task.id) stop(state,now); task.archivedAt=iso(now); event(task,'archived',now); }
+      if (input.type === 'correct-time') {
+        const item = task.items.find(i=>i.id===input.itemId);
+        if (!item) fail('Choose an existing step.');
+        if (!Number.isSafeInteger(input.elapsedMs) || input.elapsedMs<0 || input.elapsedMs>359999999000) fail('Enter a duration from 0 to 99,999 hours, 59 minutes, 59 seconds.');
+        const reason = string(input.reason,'Correction note',1000,true);
+        if (state.running?.taskId===task.id) stop(state,now,'Paused to correct recorded time');
+        const previousMs = item.elapsedMs;
+        item.elapsedMs = input.elapsedMs;
+        if (input.elapsedMs>0) task.startedAt ||= iso(now);
+        event(task,'time-corrected',now,{itemId:item.id,label:item.label,previousMs,elapsedMs:item.elapsedMs,deltaMs:item.elapsedMs-previousMs,reason});
+      }
+      else if (input.type === 'archive') { if(state.running?.taskId===task.id) stop(state,now); task.archivedAt=iso(now); event(task,'archived',now); }
       else if (input.type === 'restore') { task.archivedAt=null; event(task,'restored',now); }
       else if (task.archivedAt) fail('Restore this task before working on it.');
       else if (input.type === 'start') {

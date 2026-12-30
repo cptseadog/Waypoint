@@ -11,6 +11,16 @@ function validateState(state) {
   const ids = new Set();
   const timestamp = v => v === null || typeof v === 'string' && Number.isFinite(Date.parse(v));
   const nonnegative = n => Number.isFinite(n) && n >= 0;
+  if (state.projectStates !== undefined) {
+    if (!Array.isArray(state.projectStates)) throw failure('Invalid project organization.');
+    const projects=new Set();
+    for (const project of state.projectStates) {
+      if (!project || typeof project.name!=='string' || !project.name.trim() || project.name.length>120 || !['course','research','personal'].includes(project.kind) || !Number.isInteger(project.revision) || project.revision<1 || !timestamp(project.archivedAt)) throw failure('Invalid project organization.');
+      const key=JSON.stringify([project.kind,project.name]);
+      if (projects.has(key)) throw failure('Duplicate project organization.');
+      projects.add(key);
+    }
+  }
   for (const task of state.tasks) {
     config(task);
     if (ids.has(task.id) || !Number.isInteger(task.revision) || task.revision < 1 || !Array.isArray(task.events) || !Array.isArray(task.sessions)) throw failure('Invalid task history in shared state.');
@@ -140,7 +150,7 @@ class PortableStore extends Store {
         const saved = JSON.stringify(next, null, 2) + '\n';
         // Keep immutable recovery points for actions and once per minute during focus.
         // Separate files survive later replacement or truncation of state.json.
-        const key = JSON.stringify([next.tasks.map(t => [t.id,t.revision,t.events.length]),next.running?.sessionId || null,next.running ? Math.floor(Date.now()/60000) : null]);
+        const key = JSON.stringify([next.tasks.map(t => [t.id,t.revision,t.events.length]),next.projectStates || [],next.running?.sessionId || null,next.running ? Math.floor(Date.now()/60000) : null]);
         if (key !== this.checkpointKey) {
           const directory = path.join(this.directory, 'backups', 'automatic');
           fs.mkdirSync(directory, {recursive:true});
@@ -169,6 +179,6 @@ function handoff(store, directory = paths().handoffsDir) {
   fs.mkdirSync(directory, {recursive:true});
   const file = path.join(directory, new Date().toISOString().replace(/[:.]/g,'-') + '-' + randomUUID().slice(0,8) + '.json');
   fs.writeFileSync(file, JSON.stringify(snapshot, null, 2) + '\n', {flag:'wx'});
-  return {saved:file, message:'Saved and paused. Wait for Google Drive to finish syncing on both devices, then open Waypoint on the next device.'};
+  return {saved:file, message:'Saved and paused. Reopen the launcher to continue. If you use a synced data folder on another device, wait for synchronization on both devices before switching.'};
 }
 module.exports = {PortableStore, createStore, handoff, validateState, verifiedWrite};

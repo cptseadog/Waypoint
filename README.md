@@ -8,7 +8,7 @@ Double-click **Open Waypoint.cmd** in **D:\dev\Documents\seadog\waypoint**, or r
 
 Node.js **24 or newer** is required. The Windows launcher can use the bundled Codex runtime on this computer. No npm dependencies, accounts, API keys, or build step are needed.
 
-The launcher starts a hidden local server and opens the browser. Running it again reopens the same workspace. Use **Switch device** to pause, save a handoff snapshot, and stop the server. The app does not manage or report Google Drive's upload/download status.
+The launcher starts a hidden local server and opens the browser. Running it again reopens the same workspace. Use **Workspace tools → Save & stop server** to pause, save a handoff snapshot, and stop the server. The app does not manage or report Google Drive's upload/download status.
 
 ## Where files live
 
@@ -32,7 +32,7 @@ The current data folder is local and does not sync. To use this workflow later, 
 
 Use **one device at a time**, including chats that modify tasks.
 
-1. On the current device, click **Switch device**. Waypoint pauses the timer, saves an immutable JSON snapshot in handoffs/, and closes its server.
+1. On the current device, click **Workspace tools → Save & stop server**. Waypoint pauses the timer, saves an immutable JSON snapshot in handoffs/, and closes its server.
 2. Wait for Google Drive to finish syncing the folder on both devices. Make it available offline if using streamed Drive files.
 3. On the next computer, install/copy the Waypoint source and Node.js 24+. Run this once from its code folder:
 
@@ -49,11 +49,12 @@ This is sequential file synchronization, not simultaneous multi-device editing. 
 
 ## Everyday workflow
 
-1. Choose **New task**, enter a course or project, and select a numbered range or checklist. Both range endpoints are included.
-2. Choose **Start focus**. Use **Finished this…** to complete the current step and start the next unfinished one automatically, or **Pause** for a break.
-3. Use **Mark done** or a checklist checkbox for untimed completion. Reopen a completed step to retain its recorded time while making it unfinished again.
+1. Choose **+ New projects** in the sidebar to create a project, then **New task** to add its first task. You can also enter a new project directly in the task form. Choose a numbered range or checklist; both range endpoints are included.
+2. Use the **▶ / ⏸** button beside the page or step title to start/resume or pause its timer. The long **Finished this…** button always completes the displayed step.
+3. Completing a step while timing continues focus on the next unfinished step. Completing it while paused leaves timing paused. Checklist checkboxes also record completion; reopening retains recorded time.
 4. Choose **Edit task** to update metadata and add, rename, or reorder steps. Only steps without recorded progress can be removed.
-5. Use **More actions** for Archive, Restore, or Delete. Delete names the task and requires confirmation before removing its workspace history.
+5. Drag a project onto **Archived projects** to archive it, or back into **Your projects** to restore it. The sidebar **⋯** menu offers the same actions for keyboard and touch. Task progress and timers are preserved.
+6. Use **More actions** for task Archive, Restore, or Delete. Delete names the task and requires confirmation before removing its workspace history.
 
 | Filter | Tasks shown |
 | --- | --- |
@@ -61,7 +62,7 @@ This is sequential file synchronization, not simultaneous multi-device editing. 
 | All tasks | All tasks, including completed and archived tasks |
 | Archived | Archived tasks only |
 
-Search and the selected project further narrow the list. **History** includes all task statuses within that scope.
+Search and the selected project further narrow the list. **Workspace** returns to active tasks across all projects; **History** opens all task statuses across all projects. Task selection keeps your current project.
 
 Read the [user guide](docs/user-guide.md) for editing, conflict recovery, deletion, keyboard behavior, and troubleshooting. The [development guide](docs/development.md) describes implementation contracts and verification.
 
@@ -152,3 +153,5 @@ For restricted Windows shells that report EPERM resolving D:\, use Node's --pres
 Tests cover timing, stale changes, deletion, persistence, original tracker import, CLI operations, portable history, read-only timer projection, SQLite backups, Unicode request handling, conflict preservation, and handoff shutdown. Cross-device tests simulate sequential clients; actual Google Drive replication must be confirmed through Drive on the other device.
 
 See [docs/development.md](docs/development.md) for isolated browser testing and the interaction regression checklist.
+
+Forgot to pause? Use **More actions → Correct recorded time…** to revise a page or step’s total time. Corrections update totals and estimates while retaining the before/after values in Activity log. See the [user guide](docs/user-guide.md#correct-a-recorded-duration).

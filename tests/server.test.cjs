@@ -52,3 +52,45 @@ test('HTTP delete requires confirmation and removes the task from state and expo
   assert.equal((await post({...action,confirmDelete:true})).status,200);
   for(const route of ['/api/state','/api/export'])assert.deepEqual((await (await fetch(base+route)).json()).tasks,[]);
 });
+
+test('HTTP time correction validates revisions and exports corrected totals with history',async t=>{
+  const store=new Store(':memory:'),server=createServer(store);
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(async()=>{await new Promise(resolve=>server.close(resolve));store.close();});
+  const base='http://127.0.0.1:'+server.address().port;
+  store.configure({id:'time',title:'Time correction',project:{name:'Test'},items:['Page 35']});
+  const post=body=>fetch(base+'/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const body={type:'correct-time',taskId:'time',itemId:'item-1',revision:1,elapsedMs:600000};
+  assert.equal((await post({...body,elapsedMs:-1})).status,400);
+  assert.equal((await post(body)).status,200);assert.equal((await post(body)).status,409);
+  const task=(await (await fetch(base+'/api/export')).json()).tasks[0];
+  assert.equal(task.items[0].elapsedMs,600000);assert.equal(task.events.at(-1).type,'time-corrected');
+});
+
+test('HTTP project archiving persists organization, rejects stale changes, and exports metadata',async t=>{
+  const store=new Store(':memory:'),server=createServer(store);
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(async()=>{await new Promise(resolve=>server.close(resolve));store.close();});
+  const base='http://127.0.0.1:'+server.address().port,project={name:'Research',kind:'research'};
+  store.configure({id:'project-task',title:'Keep my history',project,items:['One']});
+  const post=body=>fetch(base+'/api/project',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  assert.equal((await post({type:'archive',project,revision:0})).status,200);
+  assert.equal((await post({type:'restore',project,revision:0})).status,409);
+  assert.equal((await post({type:'archive',project:{name:'Unknown',kind:'research'},revision:0})).status,404);
+  assert.equal((await post({type:'delete',project,revision:1})).status,400);
+  const exported=await (await fetch(base+'/api/export')).json();assert.ok(exported.projectStates[0].archivedAt);assert.equal(exported.tasks[0].archivedAt,null);
+  assert.equal((await post({type:'restore',project,revision:1})).status,200);
+});
+
+test('HTTP project creation exports empty projects and returns duplicate conflicts',async t=>{
+  const store=new Store(':memory:'),server=createServer(store);
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(async()=>{await new Promise(resolve=>server.close(resolve));store.close();});
+  const base='http://127.0.0.1:'+server.address().port;
+  const input={type:'create',project:{name:'Independent',kind:'personal'},revision:0};
+  const post=body=>fetch(base+'/api/project',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  assert.equal((await post(input)).status,200);
+  assert.equal((await post(input)).status,409);
+  const exported=await (await fetch(base+'/api/export')).json();
+  assert.deepEqual(exported.tasks,[]);assert.deepEqual(exported.projectStates,[{...input.project,revision:1,archivedAt:null}]);
+});

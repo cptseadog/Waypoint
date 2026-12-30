@@ -150,3 +150,71 @@ test('deleting an archived task leaves another task and its running timer intact
   s.action({type:'delete',taskId:deleted.id,revision:deleted.revision,confirmDelete:true});
   const after=s.read();assert.deepEqual(after.running,before.running);assert.deepEqual(after.tasks,[before.tasks.find(task=>task.id==='other')]);
 });
+
+test('time corrections settle and pause, preserve sessions and completion, and update estimates',t=>{
+  const {s,act,advance,read}=setup(t);
+  act('start','item-3');advance(10000);act('finish','item-3');advance(5000);
+  const completed=read().items[0].completedAt;
+  act('correct-time','item-3',{elapsedMs:3000,reason:'Forgot to pause'});
+  let task=read();assert.equal(s.read().running,null);
+  assert.equal(task.stats.elapsedMs,8000);assert.equal(task.stats.averageMs,3000);assert.equal(task.stats.remainingMs,1000);
+  assert.equal(task.items[0].completedAt,completed);assert.equal(task.sessions.reduce((n,s)=>n+s.activeMs,0),15000);
+  assert.deepEqual(task.events.at(-1).detail,{itemId:'item-3',label:'Slide 3',previousMs:10000,elapsedMs:3000,deltaMs:-7000,reason:'Forgot to pause'});
+  act('correct-time','item-4',{elapsedMs:0});
+  act('start','item-4');advance(2000);act('pause');assert.equal(read().items[1].elapsedMs,2000);
+  act('archive');act('correct-time','item-3',{elapsedMs:12000});
+  task=read();assert.ok(task.archivedAt);assert.equal(task.stats.elapsedMs,14000);
+});
+test('invalid and stale corrections are atomic and cannot stop another timer',t=>{
+  const {s,act,advance,read}=setup(t);act('start','item-3');advance(1000);
+  const before=s.read();
+  for(const elapsedMs of [-1,1.5,Infinity,NaN,'1000',null,360000000000])assert.throws(()=>act('correct-time','item-3',{elapsedMs}),/duration/);
+  assert.throws(()=>act('correct-time','missing',{elapsedMs:0}),/existing step/);
+  assert.throws(()=>act('correct-time','item-3',{elapsedMs:0,reason:42}),/Correction note/);
+  assert.throws(()=>s.action({type:'correct-time',taskId:'slides',itemId:'item-3',elapsedMs:0,revision:1}),/changed/);
+  assert.deepEqual(s.read(),before);
+  s.configure({...base,id:'other'});s.action({type:'start',taskId:'other',revision:1,owner:'other'});
+  const running=s.read().running;act('correct-time','item-3',{elapsedMs:0});assert.deepEqual(s.read().running,running);
+  act('correct-time','item-5',{elapsedMs:1000});act('correct-time','item-5',{elapsedMs:0});
+  assert.throws(()=>s.configure({id:'slides',items:read().items.filter(i=>i.id!=='item-5')},read().revision),/recorded progress/);
+});
+
+test('project archive and restore preserve task history, timer, and task archive states',t=>{
+  const {s,act,read}=setup(t);act('start','item-3');
+  s.configure({...base,id:'archived-task'});s.action({type:'archive',taskId:'archived-task',revision:1});
+  const before=s.read();const project={name:'Seminar',kind:'course'};
+  assert.deepEqual(s.projectAction({type:'archive',project,revision:0}),{...project,revision:1,archivedAt:new Date(before.serverTime).toISOString()});
+  assert.deepEqual(s.read().tasks,before.tasks);assert.deepEqual(s.read().running,before.running);
+  assert.throws(()=>s.projectAction({type:'restore',project,revision:0}),/changed/);
+  s.projectAction({type:'restore',project,revision:1});
+  assert.equal(s.read().projectStates[0].archivedAt,null);assert.equal(s.read().projectStates[0].revision,2);
+  assert.deepEqual(s.read().tasks,before.tasks);assert.deepEqual(s.read().running,before.running);
+});
+test('project organization uses name and kind, validates input, and survives task configuration',t=>{
+  const {s}=setup(t);const project={name:'Seminar',kind:'course'};
+  s.configure({...base,id:'personal',project:{name:'Seminar',kind:'personal'}});
+  for(const input of [{type:'delete',project,revision:0},{type:'archive',project},{type:'archive',project:{name:'Seminar',kind:'invalid'},revision:0}])assert.throws(()=>s.projectAction(input));
+  assert.throws(()=>s.projectAction({type:'archive',project:{name:'Missing',kind:'course'},revision:0}),/not found/);
+  s.projectAction({type:'archive',project,revision:0});
+  s.configure({...base,id:'new'});s.configure({id:'slides',title:'Updated title'},1);
+  assert.equal(s.read().projectStates.length,1);assert.equal(s.read().projectStates[0].kind,'course');assert.ok(s.read().projectStates[0].archivedAt);
+  s.projectAction({type:'archive',project:{name:'Seminar',kind:'personal'},revision:0});assert.equal(s.read().projectStates.length,2);
+});
+
+test('independent projects can be created, archived, and reused without placeholder tasks',t=>{
+  const {s}=setup(t),project={name:'New research',kind:'research'};
+  const before=s.read().tasks;
+  assert.deepEqual(s.projectAction({type:'create',project,revision:0}),{...project,revision:1,archivedAt:null});
+  assert.deepEqual(s.read().tasks,before);
+  const snapshot=s.read();
+  assert.throws(()=>s.projectAction({type:'create',project,revision:0}),/already exists/);
+  assert.throws(()=>s.projectAction({type:'create',project:{name:'Seminar',kind:'course'},revision:0}),/already exists/);
+  assert.throws(()=>s.projectAction({type:'create',project:{name:'',kind:'course'},revision:0}));
+  assert.throws(()=>s.projectAction({type:'create',project:{name:'Other',kind:'course'}}),/changed/);
+  assert.deepEqual(s.read(),snapshot);
+  s.projectAction({type:'archive',project,revision:1});
+  s.projectAction({type:'restore',project,revision:2});
+  const task=s.configure({id:'new-project-task',title:'First task',project,items:['One']});
+  s.action({type:'delete',taskId:task.id,revision:task.revision,confirmDelete:true});
+  assert.deepEqual(s.read().projectStates,[{...project,revision:3,archivedAt:null}]);
+});
