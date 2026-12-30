@@ -8,7 +8,7 @@ Waypoint is a local progress and focus tracker for study, revision, research, an
 - Run `node waypoint.cjs list` first. Reuse a task only when the user is continuing that same task; create a new ID for a new revision pass.
 - Derive a clear checklist or inclusive numbered range. For slides and script, pair each slide/section with its speaking notes, or use separate tasks when the paces differ substantially.
 - Set the course/research/personal project from evidence. If the project or scope is unclear, ask a short question; do not invent course names, completion dates, or completed work.
-- Run `node waypoint.cjs paths` and write task JSON under the returned tasksDir (the shared data folder), not in the code repository. Use examples/ for the format. Preserve stable item IDs across edits.
+- Run `node waypoint.cjs paths` and write task JSON under the returned tasksDir (currently local data/tasks/, ignored by Git), not among tracked source files. Use examples/ for the format. Preserve stable item IDs across edits.
 - Include source file paths/URLs, useful notes, and the source chat URL when available. Do not invent the chat ID.
 - Run `node waypoint.cjs configure <absolute-task-file.json>`. For an existing ID, first run `show ID` and include its current `expectedRevision` in the config. Re-read and merge if a conflict occurs. Never overwrite state.json or a database directly.
 - Give the task link `http://127.0.0.1:4317/#TASK_ID` and explain the checklist briefly. Launch with Open Waypoint.cmd if needed.
@@ -17,4 +17,4 @@ Waypoint is a local progress and focus tracker for study, revision, research, an
 
 ## Development
 
-Node.js 24+, built-in modules only. Run `node --test tests/*.test.cjs` after changes to storage, timing, or HTTP behavior. Review the browser UI for interface changes. Keep runtime history and personal task configs out of Git. Runtime files belong in the configured shared data folder; waypoint.local.json is per-device configuration. Device handoff is sequential: pause/save with Switch device, wait for Drive sync on both devices, then open the next device. The workspace is D:\dev\Documents\seadog\waypoint; the product is Waypoint.
+Node.js 24+, built-in modules only. Run `node --test tests/*.test.cjs` after changes to storage, timing, or HTTP behavior. Review the browser UI for interface changes. Keep runtime history and personal task configs out of Git. Runtime files belong in the configured data folder (currently D:\dev\Documents\seadog\waypoint\data); waypoint.local.json is per-device configuration. If using a synced folder later, device handoff is sequential: pause/save with Switch device, wait for Drive sync on both devices, then open the next device. The workspace is D:\dev\Documents\seadog\waypoint; the product is Waypoint.

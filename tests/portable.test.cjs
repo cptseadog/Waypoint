@@ -134,3 +134,33 @@ test('failed in-place writes leave a complete recovery candidate',t=>{
   const recovery=fs.readdirSync(dir).find(name=>name.endsWith('.recovery'));
   assert.ok(recovery);assert.equal(fs.readFileSync(path.join(dir,recovery),'utf8'),'new complete state');
 });
+
+test('active reads project time without disk writes and expiry is persisted once',t=>{
+  const dir=temporary(t);let now=100000;const s=new PortableStore(dir,()=>now);
+  try {
+    s.configure(config);s.action({type:'start',taskId:'paper',revision:1,itemId:'item-1',owner:'browser'});
+    const before=fs.readFileSync(s.file,'utf8');
+    for(let i=1;i<=4;i++){now+=1000;assert.equal(s.read().tasks[0].stats.elapsedMs,i*1000);assert.equal(fs.readFileSync(s.file,'utf8'),before);}
+    s.tick();assert.equal(JSON.parse(fs.readFileSync(s.file,'utf8')).tasks[0].items[0].elapsedMs,4000);
+    now+=31000;assert.equal(s.read().running,null);
+    const saved=fs.readFileSync(s.file,'utf8');assert.equal(JSON.parse(saved).tasks[0].items[0].elapsedMs,34000);
+    now+=10000;s.read();assert.equal(fs.readFileSync(s.file,'utf8'),saved);
+  } finally {s.close();}
+});
+
+test('a newly opened store can back up current projected history to SQLite',t=>{
+  const dir=temporary(t);let now=100000;const writer=new PortableStore(dir,()=>now);
+  writer.configure(config);writer.action({type:'start',taskId:'paper',revision:1,itemId:'item-1',owner:'browser'});writer.close();now+=2000;
+  const reader=new PortableStore(dir,()=>now),file=path.join(dir,'backup.sqlite');
+  try {reader.read();reader.db.prepare('VACUUM INTO ?').run(file);} finally {reader.close();}
+  const {DatabaseSync}=require('node:sqlite');const backup=new DatabaseSync(file);
+  try {const saved=JSON.parse(backup.prepare('SELECT payload FROM workspace WHERE id=1').get().payload);assert.equal(saved.tasks[0].id,'paper');assert.equal(saved.tasks[0].items[0].elapsedMs,2000);} finally {backup.close();}
+});
+
+test('deleted task and history stay absent after reopening portable storage',t=>{
+  const dir=temporary(t);const store=new PortableStore(dir);
+  store.configure(config);store.action({type:'finish',taskId:'paper',itemId:'item-1',revision:1});
+  store.action({type:'delete',taskId:'paper',revision:2,confirmDelete:true});store.close();
+  const reopened=new PortableStore(dir);
+  try{assert.deepEqual(reopened.read().tasks,[]);assert.equal(reopened.read().running,null);assert.deepEqual(JSON.parse(fs.readFileSync(reopened.file,'utf8')).tasks,[]);}finally{reopened.close();}
+});

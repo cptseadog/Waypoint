@@ -19,3 +19,36 @@ test('HTTP create/read/export, traversal protection, origin and mutation validat
   assert.equal((await exported.json()).tasks.length,1);
   const home=await fetch(base+'/');assert.equal(home.status,200);assert.match(await home.text(),/Waypoint/);
 });
+
+test('HTTP rejects non-object requests and preserves UTF-8 across request chunks',async t=>{
+  const http=require('node:http');const store=new Store(':memory:'),server=createServer(store);
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(async()=>{await new Promise(resolve=>server.close(resolve));store.close();});
+  const port=server.address().port;
+  for(const value of [null,[],42]){
+    const response=await fetch('http://127.0.0.1:'+port+'/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});
+    assert.equal(response.status,400);
+  }
+  const title='Read café 日本語';const bytes=Buffer.from(JSON.stringify({config:{title,project:{name:'Test'},items:['One']}}));
+  const split=bytes.indexOf(Buffer.from('é'))+1;
+  const result=await new Promise((resolve,reject)=>{
+    const req=http.request({hostname:'127.0.0.1',port,path:'/api/configure',method:'POST',headers:{'Content-Type':'application/json'}},res=>{
+      let body='';res.on('data',chunk=>body+=chunk);res.on('end',()=>resolve({status:res.statusCode,body:JSON.parse(body)}));
+    });req.on('error',reject);req.write(bytes.subarray(0,split));setTimeout(()=>req.end(bytes.subarray(split)),20);
+  });
+  assert.equal(result.status,200);assert.equal(result.body.title,title);
+});
+
+test('HTTP delete requires confirmation and removes the task from state and exports',async t=>{
+  const store=new Store(':memory:'),server=createServer(store);
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(async()=>{await new Promise(resolve=>server.close(resolve));store.close();});
+  const base='http://127.0.0.1:'+server.address().port;
+  const post=body=>fetch(base+'/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const task=store.configure({id:'disposable',title:'Delete me',project:{name:'Test'},items:['One']});
+  const action={type:'delete',taskId:task.id,revision:task.revision};
+  assert.equal((await post(action)).status,400);assert.equal(store.read().tasks.length,1);
+  assert.equal((await post({...action,revision:0,confirmDelete:true})).status,409);
+  assert.equal((await post({...action,confirmDelete:true})).status,200);
+  for(const route of ['/api/state','/api/export'])assert.deepEqual((await (await fetch(base+route)).json()).tasks,[]);
+});

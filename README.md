@@ -1,6 +1,6 @@
 # Waypoint
 
-A local progress tracker for reading, revision, research, and other work, with a shared Google Drive data folder for sequential device handoff.
+A local progress tracker for reading, revision, research, and other work. This installation keeps its data locally; a synced data folder remains an option for sequential device handoff.
 
 ## Open
 
@@ -13,20 +13,22 @@ The launcher starts a hidden local server and opens the browser. Running it agai
 ## Where files live
 
 - Code and Git: **D:\dev\Documents\seadog\waypoint**
-- Shared data: **D:\dev\GoogleDrive\projects_data\waypoint**
-- Current history: **state.json** in the shared data folder
-- Task configurations: **tasks/** in the shared data folder
-- Handoff snapshots: **handoffs/** in the shared data folder
-- Backups: **backups/** in the shared data folder
-- Launcher logs: **logs/<computer-name>/** in the shared data folder
+- Local data: **D:\dev\Documents\seadog\waypoint\data** (ignored by Git)
+- Current history: **state.json** in the data folder
+- Task configurations: **tasks/** in the data folder
+- Handoff snapshots: **handoffs/** in the data folder
+- Backups: **backups/** in the data folder
+- Launcher logs: **logs/<computer-name>/** in the data folder
 
-The ignored **waypoint.local.json** in the code folder stores this device's data-folder path. It is installation configuration, not work history. Other devices configure their own mount path. Application tests use temporary data, never your shared history.
+The ignored **waypoint.local.json** in the code folder stores this device's data-folder path. It is installation configuration, not work history. Other devices configure their own mount path. Application tests use temporary data, never your actual history.
 
 Run `node waypoint.cjs paths` to discover the actual locations. WAYPOINT_DATA_DIR overrides the configured data folder. WAYPOINT_DB is a legacy SQLite override for tests or migration; leave it unset for normal use. PORT changes the default port, 4317.
 
-A configured data directory and its state.json must exist. If Drive is unavailable or history has not arrived, Waypoint fails instead of silently starting an empty workspace. For a deliberately new empty workspace only, use setup followed by `node waypoint.cjs init`. Existing SQLite history uses migrate instead.
+A configured data directory and its state.json must exist. If the folder or history is unavailable, Waypoint fails instead of silently starting an empty workspace. For a deliberately new empty workspace only, use setup followed by `node waypoint.cjs init`. Existing SQLite history uses migrate instead.
 
-## Continue on another device
+## Optional: continue on another device
+
+The current data folder is local and does not sync. To use this workflow later, first move the complete data folder to a synced location and run setup for that location.
 
 Use **one device at a time**, including chats that modify tasks.
 
@@ -47,16 +49,21 @@ This is sequential file synchronization, not simultaneous multi-device editing. 
 
 ## Everyday workflow
 
-1. Create a task with a course, research, or personal project, activity, and singular unit.
-2. Choose a numbered range (both endpoints included) or a checklist. Nonconsecutive pages and named sections work as explicit items.
-3. Attach material paths/URLs and an optional source-chat link.
-4. Start focus; click **Finished this…** for each step. The next unfinished step starts automatically.
-5. Pause for breaks. **Mark done** and checkboxes also work without timing.
-6. Click a completed checkbox to reopen that item. Recorded time is retained.
-7. Use **History** and the activity log to inspect starts, pauses, completion dates, notes, and configuration changes.
-8. Archive/restore tasks from Materials & notes and the Archived filter.
+1. Choose **New task**, enter a course or project, and select a numbered range or checklist. Both range endpoints are included.
+2. Choose **Start focus**. Use **Finished this…** to complete the current step and start the next unfinished one automatically, or **Pause** for a break.
+3. Use **Mark done** or a checklist checkbox for untimed completion. Reopen a completed step to retain its recorded time while making it unfinished again.
+4. Choose **Edit task** to update metadata and add, rename, or reorder steps. Only steps without recorded progress can be removed.
+5. Use **More actions** for Archive, Restore, or Delete. Delete names the task and requires confirmation before removing its workspace history.
 
-Dates are stored as UTC instants and displayed in the browser's time zone. Due dates are planning metadata; they do not schedule reminders. For slide/script revision, a useful step is “revise this slide and its matching speaking notes.” Use separate tasks for substantially different activities.
+| Filter | Tasks shown |
+| --- | --- |
+| Active tasks | Unfinished, unarchived tasks, including tasks not yet started |
+| All tasks | All tasks, including completed and archived tasks |
+| Archived | Archived tasks only |
+
+Search and the selected project further narrow the list. **History** includes all task statuses within that scope.
+
+Read the [user guide](docs/user-guide.md) for editing, conflict recovery, deletion, keyboard behavior, and troubleshooting. The [development guide](docs/development.md) describes implementation contracts and verification.
 
 ## Configure from a chat outside this project
 
@@ -72,7 +79,7 @@ The chat reads and interprets the materials with its available tools. Waypoint s
 node waypoint.cjs paths
 node waypoint.cjs list
 node waypoint.cjs show TASK_ID
-node waypoint.cjs configure 'D:\dev\GoogleDrive\projects_data\waypoint\tasks\my-task.json'
+node waypoint.cjs configure 'D:\dev\Documents\seadog\waypoint\data\tasks\my-task.json'
 node waypoint.cjs note TASK_ID "Revisit the explanation of the results."
 ```
 
@@ -80,28 +87,28 @@ For a new task, provide id, title, project (name and kind), activity, unit, and 
 
 Keep item IDs stable. For an existing task, read show and include its current revision as expectedRevision in the input. An update may contain only changed metadata; if it supplies items, provide the full desired checklist. Recorded items cannot be removed. A new revision pass should get a new task ID. Stale changes are rejected.
 
-Direct task link: http://127.0.0.1:4317/#TASK_ID. The sidebar can import task JSON from another chat. Personal configuration files belong in the shared tasks/ folder, outside Git.
+Direct task link: http://127.0.0.1:4317/#TASK_ID. The sidebar can import task JSON from another chat. Personal configuration files belong in the configured tasks/ folder, ignored by Git.
 
 ## Storage, backup, and recovery
 
-The authoritative state is **state.json**, saved under a local process lock with a complete recovery candidate, an in-place write, flush, and read-back verification. This avoids rename-over-existing, which failed in the Windows rclone mount cache. Interrupted writes can leave an incomplete state.json; the complete candidate remains alongside it as .state.json-<UUID>.recovery for manual recovery. Each CLI/browser transaction rereads the current file under a local process lock. Idle reads do not rewrite it. Invalid JSON and detected conflict copies are not silently reset or overwritten.
+The authoritative state is **state.json**, saved under a local process lock with a complete recovery candidate, an in-place write, flush, and read-back verification. This avoids rename-over-existing, which failed in the Windows rclone mount cache. Interrupted writes can leave an incomplete state.json; the complete candidate remains alongside it as .state.json-<UUID>.recovery for manual recovery. Each CLI/browser transaction rereads the current file under a local process lock. Browser reads project elapsed time without rewriting it; expired timers are persisted as paused. Invalid JSON and detected conflict copies are not silently reset or overwritten.
 
-SQLite is used only in memory to reuse the tested transaction logic in normal shared mode. The app does not sync a live SQLite database or WAL sidecars. The old on-disk database and its pre-migration backup are preserved under backups/. See [SQLite's backup cautions](https://www.sqlite.org/howtocorrupt.html#_backup_or_restore_while_a_transaction_is_active) for why a live database should not be copied by a generic sync process.
+SQLite is used only in memory to reuse the tested transaction logic in normal JSON storage mode. The app does not sync a live SQLite database or WAL sidecars. The old on-disk database and its pre-migration backup are preserved under backups/. See [SQLite's backup cautions](https://www.sqlite.org/howtocorrupt.html#_backup_or_restore_while_a_transaction_is_active) for why a live database should not be copied by a generic sync process.
 
 **Export history** downloads readable JSON containing tasks, item durations, sessions, events, and metadata. The CLI also exports JSON or creates a consistent SQLite recovery snapshot:
 
 ```powershell
-node waypoint.cjs export 'D:\dev\GoogleDrive\projects_data\waypoint\backups\history.json'
-node waypoint.cjs backup 'D:\dev\GoogleDrive\projects_data\waypoint\backups\history.sqlite'
+node waypoint.cjs export 'D:\dev\Documents\seadog\waypoint\data\backups\history.json'
+node waypoint.cjs backup 'D:\dev\Documents\seadog\waypoint\data\backups\history.sqlite'
 ```
 
 Neither command overwrites an existing output file. Handoff snapshots are created automatically with unique filenames. Waypoint also keeps immutable recovery snapshots in backups/automatic for task actions and about once per minute during focus. These capture proposed saves before publishing state.json; inspect them before recovery, since a failed save may also have produced a snapshot. They are retained until you choose to remove older ones. Saves are read back to verify that the mounted folder retained their contents. This does not verify cloud synchronization.
 
-To recover JSON: stop Waypoint on every device; preserve the current state.json and any conflict copies elsewhere; restore a verified handoff/export snapshot as state.json; let Drive sync before restarting one device. Keep the displaced files until the restored history has been checked. Do not edit the current state file by hand.
+To recover JSON: stop Waypoint on every device; preserve the current state.json and any conflict copies elsewhere; restore a verified handoff/export snapshot as state.json; if using a synced folder, let synchronization finish before restarting one device. Keep the displaced files until the restored history has been checked. Do not edit the current state file by hand.
 
 To migrate a verified SQLite backup into an empty data folder, configure that folder, then run `node waypoint.cjs migrate ABSOLUTE_BACKUP.sqlite`. Migration refuses to overwrite an existing state.json and preserves the source database.
 
-The files are plaintext. They are synced by your already-configured Drive installation; Waypoint does not authenticate to Drive or transmit files through a separate service. The local HTTP server binds only to 127.0.0.1 and never serves arbitrary data or project files.
+The files are plaintext and stay in the configured local data folder. If you choose a synced folder later, its sync application handles synchronization; Waypoint does not authenticate to Drive or transmit files through a separate service. The local HTTP server binds only to 127.0.0.1 and never serves arbitrary data or project files.
 
 ## Timing and estimates
 
@@ -135,11 +142,13 @@ node --check public/app.js
 For restricted Windows shells that report EPERM resolving D:\, use Node's --preserve-symlinks and --preserve-symlinks-main flags (or NODE_OPTIONS with those flags).
 
 - store.cjs: task validation, timer, history, SQLite transaction model.
-- portable-store.cjs: verified shared saves, local locking, handoff, state validation.
-- paths.cjs: per-device configuration and shared paths.
+- portable-store.cjs: verified JSON saves, local locking, handoff, state validation.
+- paths.cjs: per-device configuration and data paths.
 - server.cjs and public/: HTTP and browser interface.
 - waypoint.cjs: task configuration, setup, migration, export/backup CLI.
 - AGENT.md: standalone external-chat handoff.
 - docs/research.md: project exploration and design references.
 
-Tests cover timing, stale changes, persistence, original tracker import, CLI operations, portable shared history, conflict preservation, and handoff shutdown. Cross-device tests simulate sequential clients; actual Google Drive replication must be confirmed through Drive on the other device.
+Tests cover timing, stale changes, deletion, persistence, original tracker import, CLI operations, portable history, read-only timer projection, SQLite backups, Unicode request handling, conflict preservation, and handoff shutdown. Cross-device tests simulate sequential clients; actual Google Drive replication must be confirmed through Drive on the other device.
+
+See [docs/development.md](docs/development.md) for isolated browser testing and the interaction regression checklist.

@@ -114,7 +114,8 @@ class Store {
       }
       const ids = new Set(normalized.items.map(i=>i.id));
       if (existing.items.some(i=>!ids.has(i.id) && (i.elapsedMs>0 || i.completedAt || existing.sessions.some(s=>s.itemId===i.id) || state.running?.itemId===i.id && state.running.taskId===existing.id))) fail('Keep items with recorded progress. Add a new task for a fresh revision pass.');
-      normalized.items = normalized.items.map(i=>({...i,elapsedMs:existing.items.find(old=>old.id===i.id)?.elapsedMs || 0,completedAt:existing.items.find(old=>old.id===i.id)?.completedAt || null}));
+      const previousItems = new Map(existing.items.map(item=>[item.id,item]));
+      normalized.items = normalized.items.map(i=>({...i,elapsedMs:previousItems.get(i.id)?.elapsedMs || 0,completedAt:previousItems.get(i.id)?.completedAt || null}));
       const previous = {title:existing.title,project:existing.project,activity:existing.activity,unit:existing.unit,notes:existing.notes,chatUrl:existing.chatUrl,dueDate:existing.dueDate,materials:existing.materials,items:existing.items.map(({id,label,notes})=>({id,label,notes}))};
       Object.assign(existing,normalized);
       if (existing.items.some(i=>!i.completedAt)) existing.completedAt = null; else if (!existing.completedAt) { existing.completedAt=iso(now); event(existing,'completed',now,'All remaining items complete after scope update.'); }
@@ -136,6 +137,12 @@ class Store {
         return {};
       }
       if (!Number.isInteger(input.revision) || input.revision !== task.revision) fail('This task changed. The latest version has been loaded; try again.',409);
+      if (input.type === 'delete') {
+        if (input.confirmDelete !== true) fail('Confirm deletion of this task and its history.');
+        if (state.running?.taskId === task.id) stop(state,now,'Task deleted');
+        state.tasks = state.tasks.filter(candidate=>candidate.id!==task.id);
+        return {deleted:task.id};
+      }
       if (input.type === 'archive') { if(state.running?.taskId===task.id) stop(state,now); task.archivedAt=iso(now); event(task,'archived',now); }
       else if (input.type === 'restore') { task.archivedAt=null; event(task,'restored',now); }
       else if (task.archivedAt) fail('Restore this task before working on it.');
@@ -198,4 +205,4 @@ class Store {
     });
   }
 }
-module.exports={Store,config,stats,LEASE};
+module.exports={Store,config,stats,settle,LEASE};

@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const {createHash, randomUUID} = require('node:crypto');
-const {Store, config} = require('./store.cjs');
+const {Store, config, stats, settle, LEASE} = require('./store.cjs');
 const {paths} = require('./paths.cjs');
 function failure(message, status = 409) { return Object.assign(new Error(message), {status}); }
 function validateState(state) {
@@ -108,6 +108,23 @@ class PortableStore extends Store {
     catch { throw failure('The shared state file is unreadable. Wait for Drive to finish syncing or restore a backup; nothing has been overwritten.'); }
     validateState(state);
     return {content, state};
+  }
+  read() {
+    // Project elapsed time without rewriting history on every browser poll.
+    // Expired leases still use a transaction so the pause is durable.
+    let expired;
+    const release = lockFor(this.file);
+    try {
+      const {state} = this.load(), now = this.now();
+      expired = state.running && now >= state.running.lastSeen + LEASE;
+      if (!expired) {
+        settle(state, now);
+        // CLI SQLite backups use this in-memory database after reading.
+        this.db.prepare('UPDATE workspace SET payload=? WHERE id=1').run(JSON.stringify(state));
+        return {...state,serverTime:now,tasks:state.tasks.map(task=>({...task,stats:stats(task)}))};
+      }
+    } finally { release(); }
+    return super.read();
   }
   transaction(fn) {
     const release = lockFor(this.file);

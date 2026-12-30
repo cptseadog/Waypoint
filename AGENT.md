@@ -4,7 +4,7 @@ This is a standalone handoff guide. A chat working in another course or research
 
 **Installed workspace:** `D:\dev\Documents\seadog\waypoint`  
 **Browser:** `http://127.0.0.1:4317`  
-**Shared data on this computer:** `D:\dev\GoogleDrive\projects_data\waypoint` (history in state.json; task plans in tasks/)
+**Local data on this computer:** `D:\dev\Documents\seadog\waypoint\data` (history in state.json; task plans in tasks/)
 
 Waypoint tracks the user's progress, focus time, and task history. The chat reads the materials and prepares a plan; the user completes the work. Do not infer completed work from a plan or from generating a draft.
 
@@ -29,7 +29,7 @@ $WaypointNode = if ($WaypointNodeCommand) {
 if (-not (Test-Path -LiteralPath $WaypointNode)) { throw 'Node.js 24 or newer is required.' }
 $WaypointCli = Join-Path $WaypointRoot 'waypoint.cjs'
 $WaypointPaths = (& $WaypointNode --preserve-symlinks --preserve-symlinks-main $WaypointCli paths | ConvertFrom-Json)
-if ($LASTEXITCODE -ne 0) { throw 'Could not locate the shared data folder.' }
+if ($LASTEXITCODE -ne 0) { throw 'Could not locate the configured data folder.' }
 $WaypointTasks = $WaypointPaths.tasksDir
 & $WaypointNode --preserve-symlinks --preserve-symlinks-main $WaypointCli list
 if ($LASTEXITCODE -ne 0) { throw 'Could not read the Waypoint workspace.' }
@@ -37,7 +37,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not read the Waypoint workspace.' }
 
 The Node flags avoid parent-directory resolution errors in restricted Windows environments. Pass them on subsequent commands as shown below. Variables are local to this PowerShell session; repeat the setup if the next tool call starts a fresh shell.
 
-The CLI and launcher share a per-device waypoint.local.json configuration. Run paths to discover the actual data location; do not infer it from the working directory. WAYPOINT_DATA_DIR overrides the configured folder. WAYPOINT_DB selects legacy SQLite storage for tests/migration and should be unset for normal shared use. If PORT is intentionally customized, use that port in the browser link.
+The CLI and launcher share a per-device waypoint.local.json configuration. Run paths to discover the actual data location; do not infer it from the working directory. WAYPOINT_DATA_DIR overrides the configured folder. WAYPOINT_DB selects legacy SQLite storage for tests/migration and should be unset for normal use. If PORT is intentionally customized, use that port in the browser link.
 
 If this chat cannot access the installation, use the normal filesystem approval mechanism. If access remains unavailable, provide a task JSON for the user to import through Waypoint's sidebar and clearly state that it has not been registered. Do not create a second database elsewhere or claim success without verifying it.
 
@@ -53,7 +53,7 @@ If this chat cannot access the installation, use the normal filesystem approval 
 
 ## 3. Write a task configuration
 
-Save a UTF-8 JSON file under the tasksDir returned by paths: `D:\dev\GoogleDrive\projects_data\waypoint\tasks\` on this computer. Create tasks/ if it is absent. This is outside the source repository; personal task plans should not be committed. Choose a descriptive, unique filename and task ID, and check before replacing an existing file.
+Save a UTF-8 JSON file under the tasksDir returned by paths: `D:\dev\Documents\seadog\waypoint\data\tasks\` on this computer. Create tasks/ if it is absent. The local data/ directory is ignored by Git; personal task plans should not be committed. Choose a descriptive, unique filename and task ID, and check before replacing an existing file.
 
 Example configuration (replace the illustrative project and material paths with facts from the current chat):
 
@@ -132,6 +132,8 @@ Return the task link, its course/project, and a brief description of the checkli
 
 ## Updating or continuing a task
 
+Users can also manage tasks in the browser: **Edit task** supports checklist changes after work begins, and **More actions** contains Archive, Restore, and confirmed Delete. Browser changes advance task revisions just like chat changes. Always read the current task before preparing an update. If a previously known task is missing, do not automatically recreate it from an old configuration; it may have been intentionally deleted. See [the user guide](docs/user-guide.md) for the current UI workflow.
+
 Run show with its existing ID first. Include the returned revision as expectedRevision in an update configuration:
 
 ```json
@@ -154,7 +156,9 @@ Read progress with show. Add a contextual history note with:
 
 Do not mark tasks complete unless the user reports or authorizes completion. Do not write to state.json or SQLite directly, reset progress, change the application code just to configure a task, or move/delete the user's materials. Existing history belongs to the user.
 
-## Working on another device
+## Optional: working on another device
+
+This installation uses local data and does not sync with Google Drive. To enable device handoff later, first move the complete data folder to a synced location and configure each device for it.
 
 Install/copy the Waypoint code and Node.js 24+ on that device. Use its own local source path and run `node waypoint.cjs setup <absolute-path-to-this-synced-data-folder>` once. Do not copy waypoint.local.json between computers with different mount paths. The setup command expects the folder to exist; it does not prove that Drive has finished syncing.
 

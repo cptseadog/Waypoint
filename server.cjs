@@ -28,8 +28,10 @@ function createServer(store=createStore()) {
       }
       if(req.method==='POST') {
         if(!req.headers['content-type']?.startsWith('application/json')) return send(415,{error:'Send application/json.'});
-        let body=''; for await(const chunk of req) { body+=chunk; if(Buffer.byteLength(body)>2_000_000) return send(413,{error:'File is too large (maximum 2 MB).'}); }
-        const input=JSON.parse(body);
+        const chunks=[];let size=0;
+        for await(const chunk of req) { size+=chunk.length;if(size>2_000_000)return send(413,{error:'File is too large (maximum 2 MB).'});chunks.push(chunk); }
+        const input=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if(!input || typeof input!=='object' || Array.isArray(input))return send(400,{error:'Send a JSON object.'});
         if(handedOff) return send(409,{error:'This device has handed off. Restart Waypoint when you return to it.'});
         if(url.pathname==='/api/handoff') {
           const result=handoff(store,store.directory?join(store.directory,'handoffs'):undefined);

@@ -114,3 +114,39 @@ test('a delayed server tick caps sleep time and does not revive the session',t=>
   assert.equal(read().stats.elapsedMs,5000+LEASE);assert.equal(s.read().running,null);
   assert.match(read().events.at(-1).detail,/computer slept/);
 });
+
+test('reorder, rename and append keep recorded progress and notes attached to item IDs',()=>{
+  const s=new Store(':memory:');
+  try {
+    s.configure({id:'edit',title:'Edit task',project:{name:'Test'},items:[{id:'a',label:'A',notes:'A notes'},{id:'b',label:'B'}]});
+    s.action({type:'finish',taskId:'edit',itemId:'a',revision:1});
+    const before=s.read().tasks[0];
+    s.configure({id:'edit',items:[{id:'b',label:'B renamed'},{id:'a',label:'A renamed',notes:'A notes'},{id:'c',label:'New step'}]},before.revision);
+    const after=s.read().tasks[0];
+    assert.equal(after.items[1].completedAt,before.items[0].completedAt);assert.equal(after.items[1].notes,'A notes');
+    assert.equal(after.items[2].completedAt,null);
+    assert.throws(()=>s.configure({id:'edit',items:[{id:'b',label:'B'}]},after.revision),/recorded progress/);
+  } finally{s.close();}
+});
+
+test('deletion requires confirmation and a current revision, then removes task history and its timer',t=>{
+  const {s,act,advance,read}=setup(t);
+  act('start','item-3');advance(5000);act('pause');act('note',undefined,{text:'Private task note'});act('start','item-4');
+  const task=read(),snapshot=s.read();
+  assert.throws(()=>s.action({type:'delete',taskId:task.id,revision:task.revision}),/Confirm deletion/);
+  assert.throws(()=>s.action({type:'delete',taskId:task.id,revision:task.revision-1,confirmDelete:true}),/changed/);
+  assert.deepEqual(s.read(),snapshot);
+  assert.deepEqual(s.action({type:'delete',taskId:task.id,revision:task.revision,confirmDelete:true}),{deleted:task.id});
+  assert.equal(s.read().running,null);assert.deepEqual(s.read().tasks,[]);
+  s.tick();assert.deepEqual(s.read().tasks,[]);
+  assert.throws(()=>s.action({type:'delete',taskId:task.id,revision:task.revision,confirmDelete:true}),/not found/);
+});
+
+test('deleting an archived task leaves another task and its running timer intact',t=>{
+  const {s,act}=setup(t);act('archive');
+  s.configure({id:'other',title:'Keep me',project:{name:'Other'},items:['One']});
+  s.action({type:'start',taskId:'other',revision:1,owner:'other'});
+  const before=s.read(),deleted=before.tasks.find(task=>task.id==='slides');
+  s.action({type:'delete',taskId:deleted.id,revision:deleted.revision,confirmDelete:true});
+  const after=s.read();assert.deepEqual(after.running,before.running);assert.deepEqual(after.tasks,[before.tasks.find(task=>task.id==='other')]);
+});
